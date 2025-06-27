@@ -1,0 +1,601 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Apartment Supply & DG Tracker</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- Chosen Palette: Warm Neutral Harmony -->
+    <!-- Application Structure Plan: A tab-based single-page application (SPA) is chosen for its clarity and user-friendliness. The four tabs—Inventory, Consumption, Diesel, and DG Analysis—directly correspond to the user's distinct management tasks. This separation prevents clutter and allows focused data entry. The final "DG Analysis" tab serves as a synthesis dashboard, combining data from the Diesel and DG logs into a visual chart. This structure directly addresses the user's primary goal of tracking resources and investigating consumption anomalies in an intuitive, task-oriented flow. Data is persisted locally using the browser's localStorage. -->
+    <!-- Visualization & Content Choices: 
+        - Electrical Inventory: Goal: Manage stock. Method: HTML Form & Table. Interaction: CRUD buttons (Create, Update, Delete). Justification: Standard, intuitive interface for managing a list of items. Library: Vanilla JS.
+        - Consumption Log: Goal: Track item usage against inventory. Method: Form with a dynamic dropdown linked to inventory, plus a history table. Interaction: Form submission deducts from inventory and creates a log entry. Justification: Creates a clear link between stock and usage. Library: Vanilla JS.
+        - Diesel & DG Logs: Goal: Record procurement and usage data. Method: Simple HTML Forms & Tables. Interaction: Basic data entry. Justification: Straightforward and efficient for logging time-series data. Library: Vanilla JS.
+        - DG Analysis: Goal: Analyze diesel consumption vs. generator usage. Method: Chart.js Line Chart. Interaction: Chart dynamically redraws when new data is added to Diesel or DG logs. Justification: A line chart is the most effective way to compare two metrics over time and spot potential discrepancies, directly addressing the user's concern about fuel siphoning. Library: Chart.js.
+    -->
+    <!-- CONFIRMATION: NO SVG graphics used. NO Mermaid JS used. -->
+    <style>
+        body { font-family: 'Inter', sans-serif; }
+        .tab-button.active { border-color: #4f46e5; background-color: #eef2ff; color: #4f46e5; }
+        .tab-content { display: none; }
+        .tab-content.active { display: block; }
+        .chart-container { position: relative; width: 100%; max-width: 800px; margin: auto; height: 300px; max-height: 400px; }
+        @media (min-width: 768px) { .chart-container { height: 400px; } }
+    </style>
+</head>
+<body class="bg-slate-100 text-slate-800">
+
+    <div class="container mx-auto p-4 md:p-8 max-w-7xl">
+        <header class="text-center mb-8">
+            <h1 class="text-3xl md:text-4xl font-bold text-slate-900">Apartment Electrical & DG Tracker</h1>
+            <p class="text-slate-600 mt-2">A central place to manage inventory, consumption, and generator data.</p>
+        </header>
+
+        <div class="bg-white rounded-xl shadow-lg p-4 sm:p-6">
+            <div class="border-b border-slate-200 mb-6">
+                <nav class="flex flex-wrap -mb-px" id="tab-navigation">
+                    <button data-tab="inventory" class="tab-button text-sm md:text-base py-3 px-4 font-medium border-b-2 border-transparent hover:border-slate-300 transition-colors">Electrical Inventory</button>
+                    <button data-tab="consumption" class="tab-button text-sm md:text-base py-3 px-4 font-medium border-b-2 border-transparent hover:border-slate-300 transition-colors">Consumption Log</button>
+                    <button data-tab="diesel" class="tab-button text-sm md:text-base py-3 px-4 font-medium border-b-2 border-transparent hover:border-slate-300 transition-colors">Diesel Log</button>
+                    <button data-tab="analysis" class="tab-button text-sm md:text-base py-3 px-4 font-medium border-b-2 border-transparent hover:border-slate-300 transition-colors">DG Analysis</button>
+                </nav>
+            </div>
+
+            <main>
+                <!-- Electrical Inventory Tab -->
+                <section id="inventory" class="tab-content">
+                    <div class="prose max-w-full mb-6">
+                        <h2>Electrical Inventory</h2>
+                        <p>This section is for managing the stock of all electrical supplies. Add new items, update quantities, or remove items that are no longer in use. All data entered here will be available in the "Consumption Log" tab for tracking.</p>
+                    </div>
+                    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                        <div class="lg:col-span-1 bg-slate-50 p-4 rounded-lg border border-slate-200">
+                            <h3 class="font-bold text-lg mb-4" id="inventory-form-title">Add New Item</h3>
+                            <form id="inventory-form" class="space-y-4">
+                                <input type="hidden" id="inventory-id">
+                                <div>
+                                    <label for="item-name" class="block text-sm font-medium text-slate-700">Item Name</label>
+                                    <input type="text" id="item-name" class="mt-1 block w-full rounded-md border-slate-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500" required>
+                                </div>
+                                <div>
+                                    <label for="item-quantity" class="block text-sm font-medium text-slate-700">Quantity</label>
+                                    <input type="number" id="item-quantity" min="0" class="mt-1 block w-full rounded-md border-slate-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500" required>
+                                </div>
+                                <div>
+                                    <label for="item-location" class="block text-sm font-medium text-slate-700">Location / Details</label>
+                                    <input type="text" id="item-location" class="mt-1 block w-full rounded-md border-slate-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500" placeholder="e.g., Storeroom A" required>
+                                </div>
+                                <div class="flex items-center gap-2">
+                                    <button type="submit" class="w-full bg-indigo-600 text-white py-2 px-4 rounded-md hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500">Save Item</button>
+                                    <button type="button" id="cancel-edit-inventory" class="w-full bg-slate-200 text-slate-800 py-2 px-4 rounded-md hover:bg-slate-300 hidden">Cancel</button>
+                                </div>
+                            </form>
+                        </div>
+                        <div class="lg:col-span-2">
+                            <div class="overflow-x-auto">
+                                <table class="min-w-full bg-white border border-slate-200 rounded-lg">
+                                    <thead class="bg-slate-50">
+                                        <tr>
+                                            <th class="p-3 text-sm font-semibold tracking-wide text-left">Name</th>
+                                            <th class="p-3 text-sm font-semibold tracking-wide text-left">Quantity</th>
+                                            <th class="p-3 text-sm font-semibold tracking-wide text-left">Location</th>
+                                            <th class="p-3 text-sm font-semibold tracking-wide text-left">Actions</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="inventory-table-body" class="divide-y divide-slate-200">
+                                        <!-- JS will populate this -->
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- Consumption Log Tab -->
+                <section id="consumption" class="tab-content">
+                    <div class="prose max-w-full mb-6">
+                        <h2>Consumption Log</h2>
+                        <p>Record every time an electrical item is used. Select an item from your inventory, enter the quantity consumed, and provide the MyGate ticket number for reference. This will automatically update the quantities in your main inventory.</p>
+                    </div>
+                    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                        <div class="lg:col-span-1 bg-slate-50 p-4 rounded-lg border border-slate-200">
+                             <h3 class="font-bold text-lg mb-4">Log New Consumption</h3>
+                            <form id="consumption-form" class="space-y-4">
+                                <div>
+                                    <label for="consumption-item" class="block text-sm font-medium text-slate-700">Item</label>
+                                    <select id="consumption-item" class="mt-1 block w-full rounded-md border-slate-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500" required></select>
+                                </div>
+                                <div>
+                                    <label for="consumption-quantity" class="block text-sm font-medium text-slate-700">Quantity Consumed</label>
+                                    <input type="number" id="consumption-quantity" min="1" class="mt-1 block w-full rounded-md border-slate-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500" required>
+                                </div>
+                                <div>
+                                    <label for="consumption-ticket" class="block text-sm font-medium text-slate-700">MyGate Ticket No.</label>
+                                    <input type="text" id="consumption-ticket" class="mt-1 block w-full rounded-md border-slate-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500" placeholder="e.g., #MG12345" required>
+                                </div>
+                                <button type="submit" class="w-full bg-indigo-600 text-white py-2 px-4 rounded-md hover:bg-indigo-700">Log Consumption</button>
+                            </form>
+                        </div>
+                        <div class="lg:col-span-2">
+                            <div class="overflow-x-auto">
+                               <table class="min-w-full bg-white border border-slate-200 rounded-lg">
+                                    <thead class="bg-slate-50">
+                                        <tr>
+                                            <th class="p-3 text-sm font-semibold tracking-wide text-left">Date</th>
+                                            <th class="p-3 text-sm font-semibold tracking-wide text-left">Item</th>
+                                            <th class="p-3 text-sm font-semibold tracking-wide text-left">Quantity</th>
+                                            <th class="p-3 text-sm font-semibold tracking-wide text-left">Ticket No.</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="consumption-table-body" class="divide-y divide-slate-200"></tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- Diesel Log Tab -->
+                <section id="diesel" class="tab-content">
+                    <div class="prose max-w-full mb-6">
+                        <h2>Diesel Procurement Log</h2>
+                        <p>Keep a record of all diesel purchases for the generators. Logging this data accurately is essential for the DG Analysis, allowing you to compare fuel procured against fuel consumed over time.</p>
+                    </div>
+                    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                        <div class="lg:col-span-1 bg-slate-50 p-4 rounded-lg border border-slate-200">
+                             <h3 class="font-bold text-lg mb-4">Log New Purchase</h3>
+                            <form id="diesel-form" class="space-y-4">
+                                <div>
+                                    <label for="diesel-date" class="block text-sm font-medium text-slate-700">Approval Date</label>
+                                    <input type="date" id="diesel-date" class="mt-1 block w-full rounded-md border-slate-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500" required>
+                                </div>
+                                <div>
+                                    <label for="diesel-liters" class="block text-sm font-medium text-slate-700">Liters Procured</label>
+                                    <input type="number" id="diesel-liters" step="0.01" min="1" class="mt-1 block w-full rounded-md border-slate-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500" required>
+                                </div>
+                                <div>
+                                    <label for="diesel-approver" class="block text-sm font-medium text-slate-700">Approver Name</label>
+                                    <input type="text" id="diesel-approver" class="mt-1 block w-full rounded-md border-slate-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500" placeholder="Committee Member" required>
+                                </div>
+                                <button type="submit" class="w-full bg-indigo-600 text-white py-2 px-4 rounded-md hover:bg-indigo-700">Log Purchase</button>
+                            </form>
+                        </div>
+                        <div class="lg:col-span-2">
+                             <div class="overflow-x-auto">
+                                <table class="min-w-full bg-white border border-slate-200 rounded-lg">
+                                    <thead class="bg-slate-50">
+                                        <tr>
+                                            <th class="p-3 text-sm font-semibold tracking-wide text-left">Date</th>
+                                            <th class="p-3 text-sm font-semibold tracking-wide text-left">Liters</th>
+                                            <th class="p-3 text-sm font-semibold tracking-wide text-left">Approver</th>
+                                            <th class="p-3 text-sm font-semibold tracking-wide text-left">Actions</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="diesel-table-body" class="divide-y divide-slate-200"></tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- Analysis Tab -->
+                <section id="analysis" class="tab-content">
+                    <div class="prose max-w-full mb-6">
+                        <h2>DG Hours & Consumption Analysis</h2>
+                        <p>This is where you can track generator usage and analyze it against diesel procurement. First, log the generator's running hours. The chart below will then visualize the relationship between "Diesel Procured" and "DG Hours Run" over time, helping to identify any potential discrepancies or unusual consumption patterns.</p>
+                    </div>
+                     <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-8">
+                        <div class="lg:col-span-1 bg-slate-50 p-4 rounded-lg border border-slate-200">
+                             <h3 class="font-bold text-lg mb-4">Log DG Hours</h3>
+                            <form id="dg-form" class="space-y-4">
+                                <div>
+                                    <label for="dg-date" class="block text-sm font-medium text-slate-700">Date</label>
+                                    <input type="date" id="dg-date" class="mt-1 block w-full rounded-md border-slate-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500" required>
+                                </div>
+                                <div>
+                                    <label for="dg-hours" class="block text-sm font-medium text-slate-700">Hours Run</label>
+                                    <input type="number" id="dg-hours" step="0.1" min="0.1" class="mt-1 block w-full rounded-md border-slate-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500" required>
+                                </div>
+                                <button type="submit" class="w-full bg-indigo-600 text-white py-2 px-4 rounded-md hover:bg-indigo-700">Log Hours</button>
+                            </form>
+                        </div>
+                        <div class="lg:col-span-2">
+                             <div class="overflow-x-auto">
+                                <table class="min-w-full bg-white border border-slate-200 rounded-lg">
+                                    <thead class="bg-slate-50">
+                                        <tr>
+                                            <th class="p-3 text-sm font-semibold tracking-wide text-left">Date</th>
+                                            <th class="p-3 text-sm font-semibold tracking-wide text-left">Hours Run</th>
+                                            <th class="p-3 text-sm font-semibold tracking-wide text-left">Actions</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="dg-table-body" class="divide-y divide-slate-200"></tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="bg-white p-4 rounded-lg shadow-md border border-slate-200">
+                         <h3 class="font-bold text-lg mb-4 text-center">Diesel vs. DG Usage Trend</h3>
+                        <div class="chart-container">
+                            <canvas id="analysis-chart"></canvas>
+                        </div>
+                    </div>
+                </section>
+            </main>
+        </div>
+
+        <footer class="text-center mt-8 text-sm text-slate-500">
+            <p>&copy; 2025 Electrical Committee Tracker. All data is saved locally in your browser.</p>
+            <p>This tool is for single-user, single-device use. For collaboration, a cloud-based solution is recommended.</p>
+        </footer>
+
+    </div>
+
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+    const App = {
+        state: {
+            inventory: [],
+            consumptionLog: [],
+            dieselLog: [],
+            dgLog: [],
+        },
+
+        // --- LOCAL STORAGE ---
+        saveState() {
+            localStorage.setItem('apartmentTrackerState', JSON.stringify(this.state));
+        },
+        loadState() {
+            const savedState = localStorage.getItem('apartmentTrackerState');
+            if (savedState) {
+                this.state = JSON.parse(savedState);
+            } else {
+                // Add sample data if it's the first run
+                this.state.inventory = [{ id: 'sample1', name: 'LED Bulb 9W', quantity: 50, location: 'Storeroom A' }];
+                this.state.dieselLog = [{ id: 'sample2', date: '2025-06-01', liters: 200, approver: 'Mr. Sharma' }];
+                this.state.dgLog = [{ id: 'sample3', date: '2025-06-15', hours: 5.5 }];
+            }
+        },
+
+        // --- INITIALIZATION ---
+        init() {
+            this.loadState();
+            this.initTabs();
+            this.initInventory();
+            this.initConsumption();
+            this.initDiesel();
+            this.initDG();
+            this.updateAnalysisChart();
+            this.setActiveTab('inventory');
+        },
+
+        // --- TABS ---
+        initTabs() {
+            const tabButtons = document.querySelectorAll('.tab-button');
+            tabButtons.forEach(button => {
+                button.addEventListener('click', () => this.setActiveTab(button.dataset.tab));
+            });
+        },
+        setActiveTab(tabId) {
+            document.querySelectorAll('.tab-button').forEach(btn => btn.classList.toggle('active', btn.dataset.tab === tabId));
+            document.querySelectorAll('.tab-content').forEach(content => content.classList.toggle('active', content.id === tabId));
+        },
+
+        // --- INVENTORY ---
+        initInventory() {
+            const form = document.getElementById('inventory-form');
+            form.addEventListener('submit', (e) => {
+                e.preventDefault();
+                const id = document.getElementById('inventory-id').value;
+                const newItem = {
+                    id: id || `inv_${Date.now()}`,
+                    name: document.getElementById('item-name').value,
+                    quantity: parseInt(document.getElementById('item-quantity').value, 10),
+                    location: document.getElementById('item-location').value,
+                };
+
+                if (id) { // Editing
+                    this.state.inventory = this.state.inventory.map(item => item.id === id ? newItem : item);
+                } else { // Adding new
+                    this.state.inventory.push(newItem);
+                }
+                
+                this.saveState();
+                this.renderInventory();
+                this.updateConsumptionSelect();
+                form.reset();
+                document.getElementById('inventory-id').value = '';
+                document.getElementById('inventory-form-title').innerText = 'Add New Item';
+                document.getElementById('cancel-edit-inventory').classList.add('hidden');
+
+            });
+
+            document.getElementById('cancel-edit-inventory').addEventListener('click', () => {
+                form.reset();
+                document.getElementById('inventory-id').value = '';
+                document.getElementById('inventory-form-title').innerText = 'Add New Item';
+                document.getElementById('cancel-edit-inventory').classList.add('hidden');
+            });
+            
+            this.renderInventory();
+        },
+        renderInventory() {
+            const tableBody = document.getElementById('inventory-table-body');
+            tableBody.innerHTML = '';
+            if (this.state.inventory.length === 0) {
+                tableBody.innerHTML = `<tr><td colspan="4" class="p-3 text-center text-slate-500">No items in inventory.</td></tr>`;
+                return;
+            }
+            this.state.inventory.forEach(item => {
+                const row = document.createElement('tr');
+                row.innerHTML = `
+                    <td class="p-3 text-sm">${item.name}</td>
+                    <td class="p-3 text-sm">${item.quantity}</td>
+                    <td class="p-3 text-sm">${item.location}</td>
+                    <td class="p-3 text-sm">
+                        <button class="text-indigo-600 hover:text-indigo-800 font-medium mr-2" data-id="${item.id}">Edit</button>
+                        <button class="text-red-600 hover:text-red-800 font-medium" data-id="${item.id}">Delete</button>
+                    </td>
+                `;
+                row.querySelector('button[data-id].text-indigo-600').addEventListener('click', () => this.editInventoryItem(item.id));
+                row.querySelector('button[data-id].text-red-600').addEventListener('click', () => this.deleteInventoryItem(item.id));
+                tableBody.appendChild(row);
+            });
+        },
+        editInventoryItem(id) {
+            const item = this.state.inventory.find(i => i.id === id);
+            if (!item) return;
+            document.getElementById('inventory-id').value = item.id;
+            document.getElementById('item-name').value = item.name;
+            document.getElementById('item-quantity').value = item.quantity;
+            document.getElementById('item-location').value = item.location;
+            document.getElementById('inventory-form-title').innerText = 'Edit Item';
+            document.getElementById('cancel-edit-inventory').classList.remove('hidden');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        },
+        deleteInventoryItem(id) {
+            this.state.inventory = this.state.inventory.filter(item => item.id !== id);
+            this.saveState();
+            this.renderInventory();
+            this.updateConsumptionSelect();
+        },
+
+        // --- CONSUMPTION ---
+        initConsumption() {
+            const form = document.getElementById('consumption-form');
+            form.addEventListener('submit', (e) => {
+                e.preventDefault();
+                const itemId = document.getElementById('consumption-item').value;
+                const quantity = parseInt(document.getElementById('consumption-quantity').value, 10);
+                
+                const itemInStock = this.state.inventory.find(i => i.id === itemId);
+                if (!itemInStock) { alert('Item not found!'); return; }
+                if (itemInStock.quantity < quantity) { alert(`Not enough stock! Only ${itemInStock.quantity} available.`); return; }
+
+                itemInStock.quantity -= quantity;
+
+                const logEntry = {
+                    id: `con_${Date.now()}`,
+                    date: new Date().toISOString().split('T')[0],
+                    itemId: itemId,
+                    itemName: itemInStock.name,
+                    quantity: quantity,
+                    ticket: document.getElementById('consumption-ticket').value
+                };
+                this.state.consumptionLog.unshift(logEntry);
+                
+                this.saveState();
+                this.renderInventory();
+                this.renderConsumptionLog();
+                this.updateConsumptionSelect();
+                form.reset();
+            });
+            
+            this.updateConsumptionSelect();
+            this.renderConsumptionLog();
+        },
+        updateConsumptionSelect() {
+            const select = document.getElementById('consumption-item');
+            select.innerHTML = '<option value="">Select an item...</option>';
+            this.state.inventory.filter(i => i.quantity > 0).forEach(item => {
+                const option = document.createElement('option');
+                option.value = item.id;
+                option.textContent = `${item.name} (In Stock: ${item.quantity})`;
+                select.appendChild(option);
+            });
+        },
+        renderConsumptionLog() {
+            const tableBody = document.getElementById('consumption-table-body');
+            tableBody.innerHTML = '';
+            if (this.state.consumptionLog.length === 0) {
+                tableBody.innerHTML = `<tr><td colspan="4" class="p-3 text-center text-slate-500">No consumption logged yet.</td></tr>`;
+                return;
+            }
+            this.state.consumptionLog.forEach(log => {
+                const row = document.createElement('tr');
+                row.innerHTML = `
+                    <td class="p-3 text-sm">${new Date(log.date).toLocaleDateString()}</td>
+                    <td class="p-3 text-sm">${log.itemName}</td>
+                    <td class="p-3 text-sm">${log.quantity}</td>
+                    <td class="p-3 text-sm">${log.ticket}</td>
+                `;
+                tableBody.appendChild(row);
+            });
+        },
+        
+        // --- DIESEL ---
+        initDiesel() {
+            const form = document.getElementById('diesel-form');
+            form.addEventListener('submit', (e) => {
+                e.preventDefault();
+                const newEntry = {
+                    id: `d_${Date.now()}`,
+                    date: document.getElementById('diesel-date').value,
+                    liters: parseFloat(document.getElementById('diesel-liters').value),
+                    approver: document.getElementById('diesel-approver').value,
+                };
+                this.state.dieselLog.push(newEntry);
+                this.saveState();
+                this.renderDieselLog();
+                this.updateAnalysisChart();
+                form.reset();
+            });
+            this.renderDieselLog();
+        },
+        renderDieselLog() {
+            const tableBody = document.getElementById('diesel-table-body');
+            tableBody.innerHTML = '';
+            const sortedLog = [...this.state.dieselLog].sort((a,b) => new Date(b.date) - new Date(a.date));
+             if (sortedLog.length === 0) {
+                tableBody.innerHTML = `<tr><td colspan="4" class="p-3 text-center text-slate-500">No diesel purchases logged yet.</td></tr>`;
+                return;
+            }
+            sortedLog.forEach(log => {
+                const row = document.createElement('tr');
+                row.innerHTML = `
+                    <td class="p-3 text-sm">${new Date(log.date).toLocaleDateString()}</td>
+                    <td class="p-3 text-sm">${log.liters.toFixed(2)} L</td>
+                    <td class="p-3 text-sm">${log.approver}</td>
+                    <td class="p-3 text-sm"><button class="text-red-600 hover:text-red-800 font-medium" data-id="${log.id}">Delete</button></td>
+                `;
+                row.querySelector('button').addEventListener('click', () => this.deleteDieselLog(log.id));
+                tableBody.appendChild(row);
+            });
+        },
+        deleteDieselLog(id) {
+            this.state.dieselLog = this.state.dieselLog.filter(log => log.id !== id);
+            this.saveState();
+            this.renderDieselLog();
+            this.updateAnalysisChart();
+        },
+        
+        // --- DG & ANALYSIS ---
+        initDG() {
+            const form = document.getElementById('dg-form');
+            form.addEventListener('submit', (e) => {
+                e.preventDefault();
+                const newEntry = {
+                    id: `dg_${Date.now()}`,
+                    date: document.getElementById('dg-date').value,
+                    hours: parseFloat(document.getElementById('dg-hours').value),
+                };
+                this.state.dgLog.push(newEntry);
+                this.saveState();
+                this.renderDGLog();
+                this.updateAnalysisChart();
+                form.reset();
+            });
+            this.renderDGLog();
+        },
+        renderDGLog() {
+            const tableBody = document.getElementById('dg-table-body');
+            tableBody.innerHTML = '';
+            const sortedLog = [...this.state.dgLog].sort((a,b) => new Date(b.date) - new Date(a.date));
+            if (sortedLog.length === 0) {
+                tableBody.innerHTML = `<tr><td colspan="3" class="p-3 text-center text-slate-500">No DG hours logged yet.</td></tr>`;
+                return;
+            }
+            sortedLog.forEach(log => {
+                const row = document.createElement('tr');
+                row.innerHTML = `
+                    <td class="p-3 text-sm">${new Date(log.date).toLocaleDateString()}</td>
+                    <td class="p-3 text-sm">${log.hours.toFixed(1)} hrs</td>
+                    <td class="p-3 text-sm"><button class="text-red-600 hover:text-red-800 font-medium" data-id="${log.id}">Delete</button></td>
+                `;
+                row.querySelector('button').addEventListener('click', () => this.deleteDGLog(log.id));
+                tableBody.appendChild(row);
+            });
+        },
+        deleteDGLog(id) {
+            this.state.dgLog = this.state.dgLog.filter(log => log.id !== id);
+            this.saveState();
+            this.renderDGLog();
+            this.updateAnalysisChart();
+        },
+
+        updateAnalysisChart() {
+            const ctx = document.getElementById('analysis-chart').getContext('2d');
+            const allDates = [
+                ...this.state.dieselLog.map(d => d.date),
+                ...this.state.dgLog.map(d => d.date)
+            ];
+            const uniqueSortedDates = [...new Set(allDates)].sort();
+
+            const dieselData = uniqueSortedDates.map(date => {
+                return this.state.dieselLog
+                    .filter(d => d.date === date)
+                    .reduce((sum, item) => sum + item.liters, 0);
+            });
+            
+            const dgData = uniqueSortedDates.map(date => {
+                return this.state.dgLog
+                    .filter(d => d.date === date)
+                    .reduce((sum, item) => sum + item.hours, 0);
+            });
+
+            if (window.analysisChartInstance) {
+                window.analysisChartInstance.destroy();
+            }
+
+            window.analysisChartInstance = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: uniqueSortedDates.map(d => new Date(d).toLocaleDateString()),
+                    datasets: [
+                        {
+                            label: 'Diesel Procured (Liters)',
+                            data: dieselData,
+                            backgroundColor: 'rgba(79, 70, 229, 0.6)',
+                            borderColor: 'rgba(79, 70, 229, 1)',
+                            borderWidth: 1,
+                            yAxisID: 'y',
+                            type: 'bar',
+                            order: 2,
+                        },
+                        {
+                            label: 'DG Hours Run',
+                            data: dgData,
+                            backgroundColor: 'rgba(2, 132, 199, 0.2)',
+                            borderColor: 'rgba(2, 132, 199, 1)',
+                            borderWidth: 2,
+                            yAxisID: 'y1',
+                            type: 'line',
+                            tension: 0.1,
+                            order: 1,
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        y: {
+                            type: 'linear',
+                            display: true,
+                            position: 'left',
+                            title: { display: true, text: 'Liters' }
+                        },
+                        y1: {
+                            type: 'linear',
+                            display: true,
+                            position: 'right',
+                            title: { display: true, text: 'Hours' },
+                            grid: { drawOnChartArea: false }
+                        }
+                    },
+                    plugins: {
+                        tooltip: {
+                            mode: 'index',
+                            intersect: false,
+                        }
+                    }
+                }
+            });
+        }
+    };
+
+    App.init();
+});
+</script>
+</body>
+</html>
